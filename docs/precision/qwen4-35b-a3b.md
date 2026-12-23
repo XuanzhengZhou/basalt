@@ -230,12 +230,12 @@ over all 417 conversations and 205,459 assistant rows, with one standard error f
 
 | Pooled keys | Mean KLD | Top-1 agreement (%) | PPL ratio |
 |---|---:|---:|---:|
-| FP32 | 0.078035 ± 0.004070 | 93.364613 ± 0.265071 | 1.053673 ± 0.002946 |
-| FP16 | 0.078032 ± 0.004070 | 93.365586 ± 0.264903 | 1.053647 ± 0.002947 |
+| FP32 | 0.077780 ± 0.004072 | 93.340764 ± 0.266684 | 1.053399 ± 0.002937 |
+| FP16 | 0.077755 ± 0.004070 | 93.347091 ± 0.266755 | 1.053439 ± 0.002936 |
 
 Only seven conversations reach sparse selection. Across their 4,011 assistant rows beyond 2,051 input tokens,
-the builds disagree on 215 top tokens. The paired change from FP32 to FP16 is −0.000118 ± 0.002046 KLD
-and +0.0499 ± 0.2651 percentage points of top-1 agreement with BF16. The longest conversation has 32,128 tokens.
+the builds disagree on 202 top tokens. The paired change from FP32 to FP16 is −0.001262 ± 0.002794 KLD
+and +0.3241 ± 0.1881 percentage points of top-1 agreement with BF16. The longest conversation has 32,128 tokens.
 
 ### Written conversations in transformers
 
