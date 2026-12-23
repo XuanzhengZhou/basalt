@@ -65,7 +65,7 @@ void check_packed_index(const k::QsaShapes& s, const k::RopeScaling& sc, const f
         return k::QsaIndexerBuffers{dalloc<float>(tail), dalloc<float>(D), pool + words, words, dalloc<int32_t>(1)};
     };
     auto ref = make_index(D), single = make_index(stride), batch = make_index(stride);
-    auto fused = make_index(stride), commit = make_index(stride);
+    auto fused = make_index(stride), commit = make_index(stride), front = make_index(stride);
     auto* snap = dalloc<float>(tail);
     std::vector<float> keys(cells * D);
     std::mt19937 rng(92);
@@ -81,7 +81,7 @@ void check_packed_index(const k::QsaShapes& s, const k::RopeScaling& sc, const f
     auto* step = dalloc<int32_t>(steps.size());
     up(raw, keys); up(pos, positions); up(step, steps);
     int p = 0;
-    for (int n : {1, 2, 1, 8, 7, 5, 8}) {
+    for (int n : {1, 2, 1, 8, 7, 4, 9}) {
         for (int t = p; t < p + n; ++t) {
             for (const auto& b : {ref, single})
                 k::native_qsa_indexer_append(raw + t * D, pos + t, 0, gamma, 1e-6f, b, s, cells, sc, cs);
@@ -96,6 +96,10 @@ void check_packed_index(const k::QsaShapes& s, const k::RopeScaling& sc, const f
         c.layer[0] = {raw + p * D, snap, gamma, commit.tail, commit.dead, commit.pooled, commit.block_pos, cells, stride};
         c.pos = pos + p; c.n_layers = 1; c.n_tok = n; c.epsilon = 1e-6f;
         k::native_qsa_indexer_commit_layers(c, s, sc, cs);
+        // The paired indexer post keeps its first eight rows in registers and streams the rest.
+        a.tail = front.tail; a.dead = front.dead; a.pooled = front.pooled; a.block_pos = front.block_pos;
+        a.tail_snap = nullptr;
+        k::qsa_dec_idx_post(a, {}, n, s, sc, cs);
         ck(cudaStreamSynchronize(cs), "packed index");
         p += n;
         const auto fp32 = down(ref.pooled, (p / 4 + 1) * D);
@@ -114,17 +118,18 @@ void check_packed_index(const k::QsaShapes& s, const k::RopeScaling& sc, const f
             }
         };
         compare("single", single); compare("batch", batch); compare("fused", fused); compare("commit", commit);
+        compare("paired indexer", front);
         float* spare = commit.pooled + (p / 4) * stride;
         ck(cudaMemsetAsync(spare, 0xa5, stride * sizeof(float), cs), "invalidate spare");
         ck(k::qsa_restore_spare(spare, commit.dead, D, stride, cs), "restore spare");
         ck(cudaStreamSynchronize(cs), "restored index");
         compare("restore", commit);
     }
-    for (const auto& b : {ref, single, batch, fused, commit}) {
+    for (const auto& b : {ref, single, batch, fused, commit, front}) {
         cudaFree(b.tail); cudaFree(b.dead); cudaFree(b.pooled - b.pooled_stride); cudaFree(b.block_pos);
     }
     cudaFree(snap); cudaFree(raw); cudaFree(pos); cudaFree(step);
-    std::printf("packed FP16 index: %d cells, single/batch/fused/commit/restore with guard rows checked\n", p);
+    std::printf("packed FP16 index: %d cells, single/batch/fused/paired/commit/restore with guard rows checked\n", p);
 }
 
 // one QSA layer's cache and indexer state, twice (reference, fused)
