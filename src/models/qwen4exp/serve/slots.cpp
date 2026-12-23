@@ -1,6 +1,7 @@
 // src/models/qwen4exp/serve/slots.cpp - what a slot's session asks of the engine: its state, cells, running state
 // and the facts the shared server reports.
 #include "admission.hpp"
+#include "basalt/models/qwen4exp/kernels/native_qsa_indexer.hpp"
 #include "basalt/core/device_copy.hpp"
 #include "basalt/models/qwen4exp/decode/conversation_snapshot.hpp"
 #include "basalt/models/qwen4exp/serve/kv_line.hpp"
@@ -512,9 +513,10 @@ bool Engine::slot_running_restored(int b, int64_t pos, const uint8_t* head, std:
         const basalt::core::OnDevice on(k == 0 ? 0 : stages[k - 1]->dev);
         for (int64_t j = 0; z.dead > 0 && j < t.qsa_alloc; ++j) {
             const basalt::core::QsaState& st = t.qsa_states[t.qsa_ord0 + j];
-            if (cudaMemcpyAsync(st.idx_pooled + row * (size_t) st.idx_pooled_stride, st.idx_dead, z.dead, cudaMemcpyDeviceToDevice,
-                                k == 0 ? nullptr : stages[k - 1]->stream) != cudaSuccess) {
-                e = std::string("running state: ") + cudaGetErrorString(cudaGetLastError());
+            const auto status = basalt::kernels::qsa_restore_spare(st.idx_pooled + row * (size_t) st.idx_pooled_stride,
+                st.idx_dead, (int) g.idx_key_dim, (int) st.idx_pooled_stride, k == 0 ? nullptr : stages[k - 1]->stream);
+            if (status != cudaSuccess) {
+                e = std::string("running state: ") + cudaGetErrorString(status);
                 return false;
             }
         }

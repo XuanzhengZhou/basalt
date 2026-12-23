@@ -118,6 +118,15 @@ __device__ __forceinline__ void score_seg_run(const QsaSegSlot& sl, const float*
             out_r[(size_t) mine * max_blocks + b] = sc;
         }
     };
+    // Compact rows carry eight bytes per lane. Keep the partial block in FP32.
+    if (qsa_pooled_fp16(IDX_DIM, ps)) {
+        for (; b <= lim; b += wstride) {
+            const float4 cur = read_key(pooled, ps, dead, b, top, lane);
+            if (b < low || b == top) score_as(cur, std::false_type{});
+            else score_as(cur, std::true_type{});
+        }
+        return;
+    }
     const auto issue = [&](float4* dst, int64_t k) {
         if (k < top && k < max_blocks) cp_async16(dst, pooled + k * ps + lane * 4);
         cp_async_commit();
@@ -223,7 +232,7 @@ __global__ void __launch_bounds__(SEG_WARPS * 32, 2) block_scores_seg_kernel(Qsa
 // lane through shared memory (cp.async), for a launch whose CTAs share the SMs' key reads with another CTA row. Per
 // (block, query) the sums are block_scores_kernel's bit for bit. CTA row y takes the call's queries [y NQ, y NQ + NQ),
 // so a launch of gridDim.y rows scores up to gridDim.y NQ queries.
-template <int NQ, int D>
+template <int NQ, int D, typename Key4 = float4>
 __global__ void __launch_bounds__(SCORE_WARPS * 32, 2) block_scores_rg_kernel(const float* __restrict__ pooled, int64_t ps,
                                                                               const float* __restrict__ dead,
                                                                               const float* __restrict__ q_idx,
@@ -317,10 +326,10 @@ __global__ void __launch_bounds__(SCORE_WARPS * 32, 2) block_scores_rg_kernel(co
         }
         cp_async_wait<0>();
     } else {
-        float4 kp = *reinterpret_cast<const float4*>(pooled + b * ps + lane * 4);
+        Key4 kp = reinterpret_cast<const Key4*>(pooled + b * ps)[lane];
         for (; b <= lim; b += wstride) {
-            const float4 cur = kp;
-            if (b + wstride <= lim) kp = *reinterpret_cast<const float4*>(pooled + (b + wstride) * ps + lane * 4);
+            const float4 cur = key_dims(kp);
+            if (b + wstride <= lim) kp = reinterpret_cast<const Key4*>(pooled + (b + wstride) * ps)[lane];
             score(cur);
         }
     }
